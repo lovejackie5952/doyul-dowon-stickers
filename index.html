@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#e3f4ff">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="포켓몬 스티커">
-<meta name="description" content="도율·도원의 칭찬 스티커판, 포켓몬 잡기, 쌍둥이 공평 세트, 배틀">
+<meta name="description" content="도율·도원의 칭찬 스티커판, 포켓몬 모양 스티커 고르기, 포켓몬 잡기, 쌍둥이 공평 세트, 배틀">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <title>도율·도원 포켓몬 칭찬스티커 ⭐</title>
 <style>
@@ -741,6 +741,53 @@ textarea#importBox{height:78px}
 }
 .catch-overlay.reveal-mode .catch-x{display:none}
 
+/* ============================================================
+   v3 — 포켓몬 모양 스티커 고르기
+   ============================================================ */
+
+/* 스티커판: 고른 포켓몬 그림 + 이름표 */
+.slot.filled{cursor:pointer;padding:3px 3px 4px;overflow:hidden}
+.slot.filled .sticker{padding-bottom:10px}
+.slot.filled:active{transform:scale(.95)}
+.slot-name{
+  position:absolute;left:3px;right:3px;bottom:2px;text-align:center;
+  font-size:9px;font-weight:900;color:var(--ink-soft);line-height:1.25;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  background:rgba(255,255,255,.92);border-radius:7px;padding:1px 0;
+}
+
+/* 고르기 시트 */
+.pk-pick-note{
+  font-size:12px;color:var(--ink-soft);line-height:1.45;
+  background:#f7f5ff;border-radius:14px;padding:9px 11px;
+}
+.pk-tabs{display:flex;gap:6px;margin:10px 0 0}
+.pk-tab{
+  border:2px solid var(--line);background:#fff;border-radius:999px;padding:6px 13px;
+  font-size:12px;font-weight:900;color:var(--ink-soft);cursor:pointer;
+}
+.pk-tab.sel{border-color:#ffd06b;background:#fff8e4;color:#a8700f}
+.pk-tab:active{transform:scale(.95)}
+.pk-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:10px}
+.pk-cell{
+  position:relative;border:2.5px solid #f1e6de;background:#fcfaf8;border-radius:18px;
+  padding:6px 3px 5px;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:3px;
+  transition:transform .12s ease,border-color .12s ease,background .12s ease;
+}
+.pk-cell:active{transform:scale(.92)}
+.pk-cell.chosen{border-color:#ffd06b;background:#fff8e4;box-shadow:0 0 0 3px #fff4cf inset}
+.pk-cell .pk-art{width:100%;aspect-ratio:1/1;display:grid;place-items:center}
+.pk-cell .pk-art svg{display:block;width:100%;height:100%}
+.pk-cell .pk-name{font-size:10px;font-weight:900;color:var(--ink-soft);white-space:nowrap;letter-spacing:-.03em}
+.pk-random{width:100%;margin-top:12px}
+
+@media (max-width:360px){
+  .pk-grid{grid-template-columns:repeat(3,1fr);gap:7px}
+  .pk-cell .pk-name{font-size:9.5px}
+  .slot-name{font-size:8px;left:2px;right:2px}
+  .slot.filled .sticker{padding-bottom:9px}
+}
+
 </style>
 </head>
 <body>
@@ -818,6 +865,20 @@ textarea#importBox{height:78px}
   </div>
 </div>
 
+<!-- 포켓몬 스티커 고르기 -->
+<div class="modal" id="stickerModal">
+  <div class="sheet">
+    <div class="sheet-head">
+      <h3 id="stickerPickTitle">포켓몬 스티커 고르기</h3>
+      <button class="x-btn" data-act="closeSticker" aria-label="닫기">✕</button>
+    </div>
+    <p class="pk-pick-note" id="stickerPickNote"></p>
+    <div class="pk-tabs" id="stickerTabs"></div>
+    <div class="pk-grid" id="stickerGrid"></div>
+    <button class="btn-soft pk-random" id="stickerRandomBtn" data-act="randomSticker">🎲 아무거나 골라 줘!</button>
+  </div>
+</div>
+
 <!-- 공유 / 백업 -->
 <div class="modal" id="backupModal">
   <div class="sheet">
@@ -863,10 +924,12 @@ textarea#importBox{height:78px}
 'use strict';
 
 /* =====================================================================
-   도율 · 도원 포켓몬 칭찬스티커 v2
+   도율 · 도원 포켓몬 칭찬스티커 v3
    - 100% 자체 포함: 외부 이미지/스크립트/폰트 의존 없음
    - 모든 그림은 인라인 SVG
    - 쌍둥이 공평 세트: 두 아이가 똑같은 20마리 목록을 서로 다른 순서로 모아요
+   - v3: 스티커를 포켓몬 모양으로 골라서 붙이기 (붙인 스티커는 눌러서 바꾸기)
+   - v3: '사이좋아 칭찬' 할 일 추가
    ===================================================================== */
 
 /* ------------------------------ 0. 작은 도구들 ------------------------------ */
@@ -1328,6 +1391,42 @@ var SPECIES_BY_ID = {};
 var SPECIES_NO = {};
 SPECIES.forEach(function (s) { SPECIES_BY_ID[s.id] = s; SPECIES_NO[s.id] = s.no; });
 
+/* ------------------------------ 8-1. 포켓몬 모양 스티커 ------------------------------ */
+/* 스티커 한 장은 문자열로 저장해요.
+   'sp:피카츄id'  → 그 포켓몬 모양 스티커 (v3 기본)
+   'poke'/'great'… → 예전에 붙인 몬스터볼 스티커 (그대로 보여 줘요) */
+
+var STICKER_PREFIX = 'sp:';
+
+function stickerMake(speciesId) { return STICKER_PREFIX + speciesId; }
+
+function stickerNorm(val) {
+  if (typeof val !== 'string') return null;
+  if (val.indexOf(STICKER_PREFIX) === 0) {
+    var sid = val.slice(STICKER_PREFIX.length);
+    return SPECIES_BY_ID[sid] ? STICKER_PREFIX + sid : null;
+  }
+  if (BALLS[val]) return val;
+  if (LEGACY_STICKER[val]) return LEGACY_STICKER[val];
+  return null;
+}
+
+function stickerInfo(val) {
+  var v = stickerNorm(val) || stickerMake(SPECIES[0].id);
+  if (v.indexOf(STICKER_PREFIX) === 0) {
+    var sp = SPECIES_BY_ID[v.slice(STICKER_PREFIX.length)] || SPECIES[0];
+    return { kind: 'sp', id: sp.id, name: sp.name, species: sp };
+  }
+  return { kind: 'ball', id: v, name: BALLS[v].name, species: null };
+}
+
+function stickerSVG(val) {
+  var info = stickerInfo(val);
+  return info.kind === 'sp' ? speciesSVG(info.id) : ballSVG(info.id);
+}
+
+function randomSticker() { return stickerMake(pick(SPECIES).id); }
+
 var RARITY_ORDER = { '노말': 0, '레어': 1, 'SR': 2, 'UR': 3 };
 var RARITY_LABEL = { '노말': '노말', '레어': '레어', 'SR': 'SR', 'UR': '전설 UR' };
 var RARITY_BG = {
@@ -1459,6 +1558,7 @@ var TASKS = [
   { id: 'english', label: '영어 문제집 풀기', note: '한 페이지라도 좋아요', emoji: '📕', bg: '#ffe9ec' },
   { id: 'math', label: '수학 문제집 풀기', note: '틀려도 괜찮아요, 다시 하면 돼요', emoji: '✏️', bg: '#e8f2ff' },
   { id: 'reading', label: '책 읽기', note: '좋아하는 책 10분이면 충분해요', emoji: '📚', bg: '#e9f9ef' },
+  { id: 'kind', label: '사이좋아 칭찬', note: '가족이나 친구에게 칭찬 한마디 해요', emoji: '💖', bg: '#fff0f6' },
 ];
 
 var DAYS = ['mon', 'tue', 'wed', 'thu', 'fri'];
@@ -1582,9 +1682,7 @@ function normalizeState(raw) {
 
     if (Array.isArray(r.stickers)) {
       c.stickers = r.stickers.map(function (x) {
-        if (BALLS[x]) return x;
-        if (LEGACY_STICKER[x]) return LEGACY_STICKER[x];
-        return 'poke';
+        return stickerNorm(x) || randomSticker();
       }).slice(0, 10);
     }
 
@@ -1776,6 +1874,8 @@ function avatarSVG(key) {
   var c = CHARACTERS[key] || CHARACTERS.boy1;
   return '<svg viewBox="0 0 120 120" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">' + c.art + '</svg>';
 }
+
+
 function starPath(x, y, s, fill, op) {
   var k = s * 0.3;
   return '<path d="M' + x + ',' + (y - s) +
@@ -1901,9 +2001,13 @@ function renderBoard(ch) {
   var slots = '';
   for (var i = 0; i < 10; i++) {
     if (i < n) {
-      slots += '<div class="slot filled" data-slot="' + i + '"><span class="sticker">' + ballSVG(ch.stickers[i]) + '</span></div>';
+      var info = stickerInfo(ch.stickers[i]);
+      slots += '<div class="slot filled" data-slot="' + i + '" data-act="pickForSlot" role="button" tabindex="0"'
+        + ' aria-label="' + esc(info.name) + ' 스티커 · 눌러서 바꾸기">'
+        + '<span class="sticker">' + stickerSVG(ch.stickers[i]) + '</span>'
+        + '<span class="slot-name">' + esc(info.name) + '</span></div>';
     } else if (i === nextIdx) {
-      slots += '<div class="slot empty-next" data-slot="' + i + '" data-act="tapSlot" role="button" tabindex="0" aria-label="스티커 붙이기"><span class="num">+</span></div>';
+      slots += '<div class="slot empty-next" data-slot="' + i + '" data-act="tapSlot" role="button" tabindex="0" aria-label="포켓몬 스티커 붙이기"><span class="num">+</span></div>';
     } else {
       slots += '<div class="slot" data-slot="' + i + '"><span class="num">' + (i + 1) + '</span></div>';
     }
@@ -1912,7 +2016,7 @@ function renderBoard(ch) {
   var encounter = ch.encounter && SPECIES_BY_ID[ch.encounter.id];
   el.innerHTML = '<div class="panel-head"><h2>칭찬 스티커판</h2><span class="count-chip">' + n + ' / 10</span></div>'
     + '<div class="board">' + slots + '</div>'
-    + '<div class="board-foot"><span class="hint">빈 칸을 눌러도 스티커를 한 장 붙일 수 있어요</span>'
+    + '<div class="board-foot"><span class="hint">빈 칸을 누르면 좋아하는 포켓몬 스티커를 골라요<br>붙인 스티커를 누르면 다른 포켓몬으로 바꿔요</span>'
     + '<button class="ghost-btn" data-act="undo"' + (n ? '' : ' disabled') + '>↩ 마지막 취소</button></div>'
     + '<div class="prog"><i style="width:' + (n * 10) + '%"></i></div>'
     + '<button class="reward-btn' + (ready ? ' ready' : '') + '" data-act="draw"' + (ready ? '' : ' disabled') + '>'
@@ -2105,7 +2209,7 @@ function setTab(tab) {
   beep(520, 0.04, 'sine', 0.03);
 }
 
-function flyFromRect(rect, targetEl, ballId, done) {
+function flyFromRect(rect, targetEl, stickerId, done) {
   if (!rect || !targetEl || !rect.width) {
     if (targetEl) targetEl.classList.add('pop');
     if (done) done();
@@ -2114,7 +2218,7 @@ function flyFromRect(rect, targetEl, ballId, done) {
   var t = targetEl.getBoundingClientRect();
   var flyer = document.createElement('div');
   flyer.className = 'flyer';
-  flyer.innerHTML = ballSVG(ballId);
+  flyer.innerHTML = stickerSVG(stickerId);
   flyer.style.left = (rect.left + rect.width / 2) + 'px';
   flyer.style.top = (rect.top + rect.height / 2) + 'px';
   document.body.appendChild(flyer);
@@ -2130,14 +2234,14 @@ function flyFromRect(rect, targetEl, ballId, done) {
   }, 640);
 }
 
-function addSticker(ballId, srcEl) {
+function addSticker(stickerVal, srcEl, srcRect) {
   var ch = cur();
   if (ch.stickers.length >= 10) {
     toast('스티커 판이 가득 찼어요! 포켓몬을 먼저 잡아 볼까요? 🎁');
     return false;
   }
-  var id = BALLS[ballId] ? ballId : pick(BALL_KEYS);
-  var srcRect = srcEl ? srcEl.getBoundingClientRect() : null;
+  var id = stickerNorm(stickerVal) || randomSticker();
+  var rect = srcRect || (srcEl ? srcEl.getBoundingClientRect() : null);
   ch.stickers.push(id);
   ch.totalStickers += 1;
   save();
@@ -2146,10 +2250,10 @@ function addSticker(ballId, srcEl) {
 
   var idx = ch.stickers.length - 1;
   var slot = document.querySelector('.slot[data-slot="' + idx + '"]');
-  if (slot && srcRect) {
+  if (slot && rect && rect.width) {
     var st = slot.querySelector('.sticker');
     if (st) st.style.opacity = '0';
-    flyFromRect(srcRect, slot, id, function () {
+    flyFromRect(rect, slot, id, function () {
       if (st) st.style.opacity = '1';
     });
   } else if (slot) {
@@ -2158,7 +2262,147 @@ function addSticker(ballId, srcEl) {
   beep(540, 0.07, 'sine', 0.05);
   setTimeout(function () { beep(760, 0.08, 'sine', 0.045); }, 90);
   vibe(10);
+  var nm = stickerInfo(id).name;
+  if (ch.stickers.length >= 10) toast(nm + ' 스티커까지 10개! 포켓몬을 잡으러 가요 🎁');
+  else toast(nm + ' 스티커를 붙였어요! ' + ch.stickers.length + '/10');
   return true;
+}
+
+/* ------------------------------ 10-1. 포켓몬 스티커 고르기 ------------------------------ */
+
+var stickerPick = null; /* { mode:'task'|'manual'|'swap', taskId, slot, rect, tab } */
+
+function openStickerPicker(mode, opts) {
+  opts = opts || {};
+  var ch = cur();
+  if (mode !== 'swap' && ch.stickers.length >= 10) {
+    toast('스티커 판이 가득 찼어요! 포켓몬을 먼저 잡아 볼까요? 🎁');
+    return false;
+  }
+  stickerPick = {
+    mode: mode,
+    taskId: opts.taskId || null,
+    slot: (typeof opts.slot === 'number' && !isNaN(opts.slot)) ? opts.slot : null,
+    rect: opts.rect || null,
+    tab: 'sp',
+  };
+  renderStickerPicker();
+  openModal('stickerModal');
+  beep(680, 0.06, 'sine', 0.05);
+  setTimeout(function () { beep(880, 0.07, 'sine', 0.045); }, 90);
+  return true;
+}
+
+function closeStickerPicker() {
+  stickerPick = null;
+  closeModal('stickerModal');
+}
+
+function renderStickerPicker() {
+  if (!stickerPick) return;
+  var titleEl = document.getElementById('stickerPickTitle');
+  var noteEl = document.getElementById('stickerPickNote');
+  var tabsEl = document.getElementById('stickerTabs');
+  var grid = document.getElementById('stickerGrid');
+  var randomBtn = document.getElementById('stickerRandomBtn');
+  if (!grid) return;
+
+  var note = '';
+  if (stickerPick.mode === 'task') {
+    var t = null;
+    TASKS.forEach(function (x) { if (x.id === stickerPick.taskId) t = x; });
+    if (titleEl) titleEl.textContent = '포켓몬 스티커 고르기';
+    note = t ? (t.emoji + ' ' + t.label + ' 완료! 어떤 포켓몬 스티커를 붙일까요?') : '어떤 포켓몬 스티커를 붙일까요?';
+  } else if (stickerPick.mode === 'swap') {
+    if (titleEl) titleEl.textContent = '스티커 바꾸기';
+    note = '이 칸에 붙일 다른 포켓몬을 골라 보세요.';
+  } else {
+    if (titleEl) titleEl.textContent = '포켓몬 스티커 고르기';
+    note = '마음에 드는 포켓몬을 골라 스티커판에 붙여요!';
+  }
+  if (noteEl) noteEl.textContent = note;
+
+  if (tabsEl) {
+    tabsEl.innerHTML = '<button class="pk-tab' + (stickerPick.tab === 'sp' ? ' sel' : '') + '" data-act="stickerTab" data-tab="sp">🐾 포켓몬</button>'
+      + '<button class="pk-tab' + (stickerPick.tab === 'ball' ? ' sel' : '') + '" data-act="stickerTab" data-tab="ball">⚪ 몬스터볼</button>';
+  }
+  if (randomBtn) randomBtn.style.display = stickerPick.tab === 'sp' ? '' : 'none';
+
+  var curVal = (stickerPick.mode === 'swap' && stickerPick.slot != null) ? cur().stickers[stickerPick.slot] : null;
+
+  if (stickerPick.tab === 'ball') {
+    grid.innerHTML = BALL_KEYS.map(function (k) {
+      return '<button class="pk-cell' + (curVal === k ? ' chosen' : '') + '" data-act="pickSticker" data-sticker="' + k + '"'
+        + ' aria-label="' + esc(BALLS[k].name) + ' 스티커">'
+        + '<span class="pk-art">' + ballSVG(k) + '</span>'
+        + '<span class="pk-name">' + esc(BALLS[k].name) + '</span></button>';
+    }).join('');
+  } else {
+    grid.innerHTML = SPECIES.map(function (sp) {
+      var v = stickerMake(sp.id);
+      return '<button class="pk-cell' + (curVal === v ? ' chosen' : '') + '" data-act="pickSticker" data-sticker="' + v + '"'
+        + ' aria-label="' + esc(sp.name) + ' 스티커">'
+        + '<span class="pk-art">' + speciesSVG(sp.id) + '</span>'
+        + '<span class="pk-name">' + esc(sp.name) + '</span></button>';
+    }).join('');
+  }
+}
+
+function setStickerTab(tab) {
+  if (!stickerPick) return;
+  stickerPick.tab = tab === 'ball' ? 'ball' : 'sp';
+  renderStickerPicker();
+  beep(600, 0.04, 'sine', 0.035);
+}
+
+function pickStickerRandom() {
+  if (!stickerPick) return;
+  if (stickerPick.tab === 'ball') stickerPick.tab = 'sp';
+  pickSticker(randomSticker());
+}
+
+function pickSticker(val) {
+  var pk = stickerPick;
+  if (!pk) return;
+  var id = stickerNorm(val);
+  if (!id) return;
+  var info = stickerInfo(id);
+  var ch = cur();
+
+  if (pk.mode === 'swap') {
+    var at = pk.slot;
+    if (at == null || !ch.stickers[at]) { closeStickerPicker(); return; }
+    if (ch.stickers[at] === id) {
+      closeStickerPicker();
+      beep(520, 0.05, 'sine', 0.04);
+      return;
+    }
+    ch.stickers[at] = id;
+    save();
+    closeStickerPicker();
+    renderSticker();
+    renderSwitcher();
+    var slotEl = document.querySelector('.slot[data-slot="' + at + '"]');
+    if (slotEl) {
+      slotEl.classList.remove('pop');
+      void slotEl.offsetWidth;
+      slotEl.classList.add('pop');
+    }
+    toast(info.name + ' 스티커로 바꿨어요!');
+    beep(660, 0.07, 'sine', 0.05);
+    setTimeout(function () { beep(880, 0.08, 'sine', 0.045); }, 100);
+    vibe(8);
+    return;
+  }
+
+  var taskId = pk.mode === 'task' ? pk.taskId : null;
+  var rect = pk.rect;
+  if (taskId) {
+    if (ch.tasks.done[taskId]) { closeStickerPicker(); return; }
+    ch.tasks.done[taskId] = true;
+  }
+  closeStickerPicker();
+  addSticker(id, null, rect);
 }
 
 function completeTask(taskId, btn) {
@@ -2168,9 +2412,9 @@ function completeTask(taskId, btn) {
     toast('스티커 판이 가득 찼어요! 포켓몬 잡기부터 해볼까요? 🎁');
     return;
   }
-  ch.tasks.done[taskId] = true;
-  var lucky = pick(['poke', 'poke', 'great', 'ultra', 'cherish', 'master']);
-  addSticker(lucky, btn);
+  /* 어떤 포켓몬 스티커를 붙일지는 아이가 골라요. 고르기 전에는 완료로 바뀌지 않아요. */
+  var rect = btn ? btn.getBoundingClientRect() : null;
+  openStickerPicker('task', { taskId: taskId, rect: rect });
 }
 
 function undoSticker() {
@@ -2186,7 +2430,7 @@ function undoSticker() {
 }
 
 function tapSlot() {
-  addSticker(pick(['poke', 'poke', 'great', 'ultra']), null);
+  openStickerPicker('manual', {});
 }
 
 /* ------------------------------ 11. 포켓몬 잡기 ------------------------------ */
@@ -3066,6 +3310,11 @@ document.addEventListener('click', function (e) {
     case 'doneTask': completeTask(el.dataset.task, el); break;
     case 'undo': undoSticker(); break;
     case 'tapSlot': tapSlot(); break;
+    case 'pickForSlot': openStickerPicker('swap', { slot: Number(el.dataset.slot) }); break;
+    case 'pickSticker': pickSticker(el.dataset.sticker); break;
+    case 'stickerTab': setStickerTab(el.dataset.tab); break;
+    case 'randomSticker': pickStickerRandom(); break;
+    case 'closeSticker': closeStickerPicker(); break;
     case 'draw': openCatch(); break;
     case 'closeCatch': closeCatch(); break;
     case 'throwBall': throwBall(); break;
@@ -3117,11 +3366,18 @@ document.addEventListener('keydown', function (e) {
     e.preventDefault();
     tapSlot();
   }
+  if ((e.key === 'Enter' || e.key === ' ') && t && t.dataset && t.dataset.act === 'pickForSlot') {
+    e.preventDefault();
+    openStickerPicker('swap', { slot: Number(t.dataset.slot) });
+  }
 });
 
 $$('.modal').forEach(function (m) {
   m.addEventListener('click', function (ev) {
-    if (ev.target === m) m.classList.remove('open');
+    if (ev.target === m) {
+      m.classList.remove('open');
+      if (m.id === 'stickerModal') stickerPick = null;
+    }
   });
 });
 
